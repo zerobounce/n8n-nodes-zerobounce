@@ -100,6 +100,8 @@ export enum Fields {
 	StartDate = 'startDate',
 	Timeout = 'timeout',
 	VerifyPlus = 'verifyPlus',
+	AllowPhase2 = 'allowPhase2',
+	DownloadType = 'downloadType',
 }
 
 export enum BaseUrl {

@@ -34,6 +34,7 @@ import {
 	NameTypeOptions,
 } from '../fields/email-finder.field';
 import { AddOptions } from '../fields/add-options.field';
+import { DownloadTypeOptions } from '../fields/download-type.field';
 
 export interface IBulkErrorResponse extends IDataObject {
 	success: boolean;
@@ -54,6 +55,7 @@ interface ISendFileValidationOrScoringRequest extends ISendFileBaseRequest {
 	return_url: string;
 	email_address_column: number;
 	ip_address_column?: number;
+	allow_phase_2?: boolean; // Validation only: validate catch-all emails in a second phase (requires Verify+)
 }
 
 interface ISendFileEmailFinderOrDomainSearchRequest extends ISendFileBaseRequest {
@@ -72,6 +74,7 @@ interface ISendFileOptions {
 	ipAddressColumnNumber?: number;
 	combineItems?: boolean;
 	includeFile?: boolean;
+	allowPhase2?: boolean;
 }
 
 interface ISendFileDetails {
@@ -104,10 +107,12 @@ export interface IFileStatusResponse extends IDataObject {
 	file_status: string; // "Complete",
 	complete_percentage: string; // "100%",
 	return_url: string; // "Your return URL if provided when calling sendfile API"
+	file_phase_2_status?: string; // Validation only: status of the catch-all (phase 2) validation
 }
 
 interface IGetFileOptions {
 	activityData?: boolean;
+	downloadType?: DownloadTypeOptions;
 	fileName?: string;
 	splitItems?: boolean;
 	includeFile?: boolean;
@@ -116,6 +121,7 @@ interface IGetFileOptions {
 export interface IGetFileRequest extends IRequestParams {
 	file_id: string;
 	activity_data?: boolean;
+	download_type?: DownloadTypeOptions;
 }
 
 export interface IGetFileResponse extends IDataObject {
@@ -124,6 +130,7 @@ export interface IGetFileResponse extends IDataObject {
 	remote_file_name: string;
 	file_size: number;
 	activity_data?: boolean;
+	download_type?: DownloadTypeOptions;
 	result_number?: number;
 	total_results?: number;
 	results?: IDataObject[];
@@ -173,6 +180,7 @@ function sendFileFileInputRequest(context: IExecuteFunctions, i: number, mode: M
 				remove_duplicate: options.removeDuplicates ?? true,
 				return_url: options.returnUrl,
 				ip_address_column: mode === Mode.VALIDATION ? options.ipAddressColumnNumber : undefined,
+				allow_phase_2: mode === Mode.VALIDATION ? options.allowPhase2 : undefined,
 			} as ISendFileValidationOrScoringRequest;
 
 		case Mode.EMAIL_FINDER:
@@ -198,6 +206,7 @@ function sendFileItemsInputRequest(context: IExecuteFunctions, i: number, mode: 
 				return_url: options.returnUrl,
 				email_address_column: 1,
 				ip_address_column: mode === Mode.VALIDATION ? 2 : undefined,
+				allow_phase_2: mode === Mode.VALIDATION ? options.allowPhase2 : undefined,
 			} as ISendFileValidationOrScoringRequest;
 
 		case Mode.EMAIL_FINDER: {
@@ -350,7 +359,10 @@ export async function sendFile(context: IExecuteFunctions, itemIndex: number, mo
 
 	if (isBulkErrorResponse(response)) {
 		const error = defaultString(response.error_message, defaultString(response.message, 'Unknown error'));
-		throw new NodeOperationError(context.getNode(), 'Error sending file: ' + error);
+		throw new NodeOperationError(context.getNode(), 'Error sending file: ' + error, {
+			itemIndex,
+			description: apiResponseDescription(response),
+		});
 	}
 
 	if ('return_url' in details.request) {
@@ -461,6 +473,7 @@ export async function getFile(context: IExecuteFunctions, itemIndex: number, mod
 		case Mode.VALIDATION:
 			endpoint = BulkEndpoint.GetFile;
 			request.activity_data = options.activityData ?? false;
+			request.download_type = options.downloadType;
 			break;
 		case Mode.SCORING:
 			endpoint = BulkEndpoint.ScoringGetFile;
@@ -481,14 +494,20 @@ export async function getFile(context: IExecuteFunctions, itemIndex: number, mod
 
 	if (!contentType?.startsWith('application/octet-stream')) {
 		const message = getFileErrorMessage(contentType, response);
-		throw new NodeOperationError(context.getNode(), 'Failed to get file: ' + message);
+		throw new NodeOperationError(context.getNode(), 'Failed to get file: ' + message, {
+			itemIndex,
+			description: apiResponseDescription(response),
+		});
 	}
 
 	const remoteFilename = getFileNameFromHeader(headers, fileId);
 	const fileName = defaultString(options.fileName, remoteFilename);
 
 	if (!isBinary(response)) {
-		throw new NodeOperationError(context.getNode(), `Invalid response body: ${JSON.stringify(response)}`);
+		throw new NodeOperationError(context.getNode(), 'Invalid response body', {
+			itemIndex,
+			description: apiResponseDescription(response),
+		});
 	}
 
 	const binaryData = await context.helpers.prepareBinaryData(response, fileName, 'text/csv');
@@ -511,6 +530,7 @@ export async function getFile(context: IExecuteFunctions, itemIndex: number, mod
 		remote_file_name: remoteFilename,
 		file_size: Number(headers['content-length']) || Number(binaryData.fileSize),
 		activity_data: request.activity_data,
+		download_type: request.download_type,
 		result_number: undefined,
 		total_results: undefined,
 	};
@@ -626,7 +646,10 @@ export async function fileStatus(context: IExecuteFunctions, itemIndex: number, 
 
 	if (isBulkErrorResponse(response)) {
 		const error = response?.error_message ?? response?.message ?? 'Unknown error';
-		throw new NodeOperationError(context.getNode(), 'Error getting file status: ' + error);
+		throw new NodeOperationError(context.getNode(), 'Error getting file status: ' + error, {
+			itemIndex,
+			description: apiResponseDescription(response),
+		});
 	}
 
 	return [
@@ -728,21 +751,50 @@ export async function deleteFile(context: IExecuteFunctions, itemIndex: number, 
 	] as INodeExecutionData[];
 }
 
-export function getFileErrorMessage(contentType: string, response: unknown) {
-	if (contentType === 'application/json') {
-		let error: IBulkErrorResponse;
+/**
+ * Reads an API response body as JSON where possible. Bulk endpoints can return JSON errors as
+ * a Buffer or string (for example /getfile, which is requested as a binary download).
+ * Non-JSON text is returned as a string, anything else unchanged.
+ */
+export function parseApiResponse(response: unknown): unknown {
+	const text = response instanceof Buffer ? response.toString('utf8') : response;
 
-		if (isBulkErrorResponse(response)) {
-			error = response;
-		} else if (response instanceof Buffer) {
-			error = JSON.parse(String(response)) as IBulkErrorResponse;
-		} else if (typeof response === 'string') {
-			error = JSON.parse(response);
-		} else {
-			error = response as IBulkErrorResponse;
-		}
-		return error?.error_message ?? error?.message ?? JSON.stringify(error);
-	} else {
-		return JSON.stringify(response);
+	if (typeof text !== 'string') {
+		return text;
 	}
+
+	try {
+		return JSON.parse(text);
+	} catch {
+		return text;
+	}
+}
+
+/**
+ * The full API response, formatted for an error's details so users can see what ZeroBounce
+ * returned. Any `api_key` field is redacted, since error details are saved with the execution.
+ */
+export function apiResponseDescription(response: unknown): string {
+	const parsed = parseApiResponse(response);
+	const redacted =
+		parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'api_key' in parsed
+			? { ...parsed, api_key: '[redacted]' }
+			: parsed;
+	const body = typeof redacted === 'string' ? redacted : JSON.stringify(redacted, null, 2);
+
+	return `ZeroBounce API response: ${body}`;
+}
+
+export function getFileErrorMessage(contentType: string, response: unknown) {
+	if (contentType?.startsWith('application/json')) {
+		const error = parseApiResponse(response) as IBulkErrorResponse | string | undefined;
+
+		if (error && typeof error === 'object') {
+			return error.error_message ?? error.message ?? JSON.stringify(error);
+		}
+
+		return String(error);
+	}
+
+	return typeof response === 'string' ? response : JSON.stringify(parseApiResponse(response));
 }

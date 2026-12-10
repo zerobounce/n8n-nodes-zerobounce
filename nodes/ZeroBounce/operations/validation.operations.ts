@@ -22,6 +22,8 @@ import { Timeout } from '../fields/timeout.field';
 import { VerifyPlus } from '../fields/verify-plus.field';
 import { ApiEndpoint } from '../fields/api-endpoint.field';
 import { AddOptions } from '../fields/add-options.field';
+import { AllowPhase2 } from '../fields/allow-phase-2.field';
+import { DownloadType } from '../fields/download-type.field';
 
 const ValidateFields: INodeProperties[] = [
 	ApiEndpoint,
@@ -98,6 +100,7 @@ const SendFileCommonOptionFields: INodeProperties[] = [
 	},
 	RemoveDuplicates,
 	ReturnUrl,
+	AllowPhase2,
 ];
 
 const SendFileFields: INodeProperties[] = [
@@ -126,6 +129,7 @@ const SendFileFields: INodeProperties[] = [
 
 const GetFileCommonOptionFields: INodeProperties[] = [
 	ActivityData,
+	DownloadType,
 	{
 		...FileName,
 		placeholder: 'e.g. n8n_validation_results.csv',
