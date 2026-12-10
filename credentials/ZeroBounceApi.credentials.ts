@@ -18,7 +18,50 @@ export class ZeroBounceApi implements ICredentialType {
 		dark: 'file:../icons/zb-icon.dark.svg',
 	};
 	documentationUrl = 'https://www.zerobounce.net/docs/api-dashboard/keys-management';
-	properties: INodeProperties[] = [ApiKey];
+	// Defining `allowedHttpRequestDomains` here stops n8n from injecting its own copy of the
+	// domain restriction fields, so the credential can default to ZeroBounce's API domains.
+	// The option values must stay `all`, `domains` and `none`, which n8n checks at runtime.
+	properties: INodeProperties[] = [
+		ApiKey,
+		{
+			displayName: 'Allowed HTTP Request Domains',
+			name: 'allowedHttpRequestDomains',
+			type: 'options',
+			options: [
+				{
+					name: 'All',
+					value: 'all',
+					description: 'Allow all requests when used in the HTTP Request or GraphQL node',
+				},
+				{
+					name: 'Specific Domains',
+					value: 'domains',
+					description: 'Restrict requests to specific domains',
+				},
+				{
+					name: 'None',
+					value: 'none',
+					description: 'Block all requests when used in the HTTP Request or GraphQL node',
+				},
+			],
+			default: 'domains',
+			description: 'Control which domains this credential can be used with in HTTP Request or GraphQL nodes',
+		},
+		{
+			displayName: 'Allowed Domains',
+			name: 'allowedDomains',
+			type: 'string',
+			default: '*.zerobounce.net',
+			placeholder: 'example.com, *.subdomain.com',
+			description:
+				'Comma-separated list of allowed domains (supports wildcards with *). The default allows all ZeroBounce API domains.',
+			displayOptions: {
+				show: {
+					allowedHttpRequestDomains: ['domains'],
+				},
+			},
+		},
+	];
 	test: ICredentialTestRequest = {
 		request: {
 			baseURL: BaseUrl.DEFAULT,
