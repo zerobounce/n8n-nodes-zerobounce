@@ -8,6 +8,7 @@ import {
 	INodeProperties,
 	NodeOperationError,
 	NodeParameterValueType,
+	validateFieldType,
 } from 'n8n-workflow';
 import { ValidationHandler } from '../handlers/validation.handler';
 import AccountHandler from '../handlers/account.handler';
@@ -340,6 +341,54 @@ export function convertAssignments(
 	return entries;
 }
 
+/**
+ * A fixed (non-expression) Array or Object assignment arrives as the text the user typed,
+ * e.g. `["a@example.com", "b@example.com"]`. Parse it the way n8n's Set node does, so the
+ * value is handled as a list or object rather than as a single string.
+ *
+ * Array text that is not valid JSON is read as one value per line, ignoring blank lines, so a
+ * single value still works. Object text that is not valid JSON keeps the previous behavior
+ * (treated as one string value), except when it spans several lines, which is an error.
+ */
+function parseAssignmentValue(
+	context: IExecuteFunctions,
+	itemIndex: number,
+	name: string,
+	type: string,
+	value: unknown,
+	idx: number,
+): unknown {
+	if (typeof value !== 'string' || (type !== 'array' && type !== 'object')) {
+		return value;
+	}
+
+	const result = validateFieldType(name, value, type);
+
+	if (result.valid) {
+		return result.newValue;
+	}
+
+	if (type === 'array') {
+		return value
+			.split(/\r?\n|\r/)
+			.map((line) => line.trim())
+			.filter((line) => line.length > 0);
+	}
+
+	if (/[\r\n]/.test(value.trim())) {
+		throw new NodeOperationError(
+			context.getNode(),
+			`Invalid assignment value '${name}' at index ${idx}: Object value is not valid JSON.`,
+			{
+				itemIndex: itemIndex,
+				description: 'Enter the value as JSON, e.g. {"email": "a@example.com"}, or use an expression that returns an object.',
+			},
+		);
+	}
+
+	return value;
+}
+
 function convertAssignmentEntry(
 	context: IExecuteFunctions,
 	itemIndex: number,
@@ -357,7 +406,7 @@ function convertAssignmentEntry(
 
 	const type = defaultString(assignmentEntry.type, 'object');
 	const name = assignmentEntry.name.toLocaleLowerCase();
-	const value = assignmentEntry.value;
+	const value = parseAssignmentValue(context, itemIndex, name, type, assignmentEntry.value, idx);
 
 	switch (type) {
 		case 'string':
