@@ -120,7 +120,9 @@ export class ZeroBounce implements INodeType {
 			} catch (error) {
 				if (this.continueOnFail()) {
 					returnData.push({
-						json: { error: error.message },
+						json: error.description
+							? { error: error.message, description: error.description }
+							: { error: error.message },
 						pairedItem: itemIndex,
 					});
 					continue;
