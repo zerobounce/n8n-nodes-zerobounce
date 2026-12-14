@@ -9,5 +9,5 @@ export const VerifyPlus: INodeProperties = {
 	default: false,
 	noDataExpression: true,
 	description:
-		'Whether Verify+ validation method will be used to get the validation result. It overrides the account settings made regarding Verify+.',
+		'Whether to use Verify+ for this validation, even when it is disabled or set to prompt in your ZeroBounce account settings. Turning this off does not disable Verify+ if your account is set to enable it for all validations. Verify+ may send a test email to some addresses to confirm they are valid.',
 };

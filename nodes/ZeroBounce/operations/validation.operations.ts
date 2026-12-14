@@ -100,6 +100,7 @@ const SendFileCommonOptionFields: INodeProperties[] = [
 	},
 	RemoveDuplicates,
 	ReturnUrl,
+	VerifyPlus,
 	AllowPhase2,
 ];
 

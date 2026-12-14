@@ -55,6 +55,7 @@ interface ISendFileValidationOrScoringRequest extends ISendFileBaseRequest {
 	return_url: string;
 	email_address_column: number;
 	ip_address_column?: number;
+	verify_plus?: boolean; // Validation only: use Verify+ for this file, overriding the account setting
 	allow_phase_2?: boolean; // Validation only: validate catch-all emails in a second phase (requires Verify+)
 }
 
@@ -74,6 +75,7 @@ interface ISendFileOptions {
 	ipAddressColumnNumber?: number;
 	combineItems?: boolean;
 	includeFile?: boolean;
+	verifyPlus?: boolean;
 	allowPhase2?: boolean;
 }
 
@@ -180,6 +182,7 @@ function sendFileFileInputRequest(context: IExecuteFunctions, i: number, mode: M
 				remove_duplicate: options.removeDuplicates ?? true,
 				return_url: options.returnUrl,
 				ip_address_column: mode === Mode.VALIDATION ? options.ipAddressColumnNumber : undefined,
+				verify_plus: mode === Mode.VALIDATION ? options.verifyPlus : undefined,
 				allow_phase_2: mode === Mode.VALIDATION ? options.allowPhase2 : undefined,
 			} as ISendFileValidationOrScoringRequest;
 
@@ -206,6 +209,7 @@ function sendFileItemsInputRequest(context: IExecuteFunctions, i: number, mode: 
 				return_url: options.returnUrl,
 				email_address_column: 1,
 				ip_address_column: mode === Mode.VALIDATION ? 2 : undefined,
+				verify_plus: mode === Mode.VALIDATION ? options.verifyPlus : undefined,
 				allow_phase_2: mode === Mode.VALIDATION ? options.allowPhase2 : undefined,
 			} as ISendFileValidationOrScoringRequest;
 

@@ -9,5 +9,5 @@ export const AllowPhase2: INodeProperties = {
 	default: false,
 	noDataExpression: true,
 	description:
-		'Whether to validate catch-all emails in a second phase after the initial validation. Requires Verify+ to be enabled on the account, and only runs when the initial validation finds more than 5 catch-all emails.',
+		'Whether to validate catch-all emails in a second phase after the initial validation. Requires Verify+, either enabled on the account or turned on with the Verify+ option, and only runs when the initial validation finds more than 5 catch-all emails.',
 };
